@@ -1,0 +1,8 @@
+{"action":"REGISTER_MEMBER","member_id":"M-001","opening_points":100,"at":"2026-12-01T09:00:00"}
+{"action":"OPEN_BILL","bill_id":"B-M3-001","member_id":"M-001","at":"2026-12-01T10:00:00"}
+{"action":"SCAN","bill_id":"B-M3-001","barcode":"100001","quantity":4,"at":"2026-12-01T10:01:00"}
+{"action":"REDEEM_POINTS","bill_id":"B-M3-001","points":100,"at":"2026-12-01T10:02:00"}
+{"action":"FINALISE","bill_id":"B-M3-001","at":"2026-12-01T10:03:00"}
+{"action":"RETURN","return_id":"R-M3-001","original_bill_id":"B-M3-001","items":[{"line_id":1,"quantity":1}],"at":"2026-12-02T11:00:00"}
+{"action":"Z_REPORT","date":"2026-12-01","at":"2026-12-01T23:00:00"}
+{"action":"Z_REPORT","date":"2026-12-02","at":"2026-12-02T23:00:00"}

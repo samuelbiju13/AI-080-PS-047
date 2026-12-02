@@ -3,6 +3,7 @@ from decimal import Decimal
 import unittest
 
 from pos_engine.catalog import ProductCatalog, ValidationError
+from pos_engine.commands import run_command_file
 from pos_engine.engine import PosEngine
 from pos_engine.models import Product, Unit
 
@@ -98,6 +99,28 @@ class Member3ServiceTests(unittest.TestCase):
         report = engine.z_report(datetime(2026, 1, 2).date())
         self.assertEqual(report.return_count, 1)
         self.assertEqual(report.net_till_total, Decimal("-100.00"))
+
+    def test_command_file_orchestrates_member3_happy_path(self):
+        engine = PosEngine(ProductCatalog([product(selling_price=Decimal("55"), gst_rate=Decimal("5"))]))
+        from pathlib import Path
+        import tempfile
+
+        commands = '''
+{"action":"REGISTER_MEMBER","member_id":"M-1","opening_points":100}
+{"action":"OPEN_BILL","bill_id":"B-1","member_id":"M-1","at":"2026-01-01T10:00:00"}
+{"action":"SCAN","bill_id":"B-1","barcode":"100","quantity":4,"at":"2026-01-01T10:01:00"}
+{"action":"REDEEM_POINTS","bill_id":"B-1","points":100,"at":"2026-01-01T10:02:00"}
+{"action":"FINALISE","bill_id":"B-1","at":"2026-01-01T10:03:00"}
+{"action":"RETURN","return_id":"R-1","original_bill_id":"B-1","items":[{"line_id":1,"quantity":1}],"at":"2026-01-02T10:00:00"}
+{"action":"Z_REPORT","date":"2026-01-02"}
+'''.strip()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "commands.jsonl"
+            path.write_text(commands, encoding="utf-8")
+            output = "\n".join(run_command_file(engine, path))
+        self.assertIn("LOYALTY BURNED 100 POINTS", output)
+        self.assertIn("RETURN R-1", output)
+        self.assertIn("Z REPORT 2026-01-02", output)
 
 
 if __name__ == "__main__":

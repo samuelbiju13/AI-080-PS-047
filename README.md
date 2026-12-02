@@ -11,6 +11,13 @@ $env:PYTHONPATH = "src"
 python -m pos_engine examples/products.csv examples/happy_path.jsonl
 ```
 
+To run Samuel's end-to-end module demonstration (loyalty redemption, return note and daily reports):
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m pos_engine examples/products.csv examples/member3_demo.jsonl
+```
+
 ## Run tests
 
 ```powershell

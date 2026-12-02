@@ -1,0 +1,6 @@
+barcode,name,mrp,selling_price,gst_rate,unit,category,tare_kg,multi_buy_group
+100001,Milk 1L,60.00,55.00,5,PIECE,DAIRY,0,
+200001,Tomato,80.00,60.00,0,KG,FRESH,0.010,
+300001,Soap A,50.00,40.00,18,PIECE,HOME,0,SOAP3
+300002,Soap B,50.00,35.00,18,PIECE,HOME,0,SOAP3
+300003,Soap C,50.00,45.00,18,PIECE,HOME,0,SOAP3

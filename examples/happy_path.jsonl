@@ -1,0 +1,7 @@
+{"action":"OPEN_BILL","bill_id":"B-001","at":"2026-12-02T20:00:00"}
+{"action":"SCAN","bill_id":"B-001","barcode":"100001","at":"2026-12-02T20:00:00","quantity":2}
+{"action":"WEIGH","bill_id":"B-001","barcode":"200001","at":"2026-12-02T20:05:00","gross_kg":"1.250"}
+{"action":"SCAN","bill_id":"B-001","barcode":"300001","at":"2026-12-02T20:06:00"}
+{"action":"SCAN","bill_id":"B-001","barcode":"300002","at":"2026-12-02T20:06:00"}
+{"action":"SCAN","bill_id":"B-001","barcode":"300003","at":"2026-12-02T20:06:00"}
+{"action":"FINALISE","bill_id":"B-001","at":"2026-12-02T20:07:00"}

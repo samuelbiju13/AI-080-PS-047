@@ -86,6 +86,28 @@ class Member3ServiceTests(unittest.TestCase):
         self.assertEqual(note.group_break_adjustment, Decimal("20.00"))
         self.assertEqual(note.refund_total, Decimal("10.00"))
 
+    def test_edge_returning_the_free_multi_buy_item_refunds_zero(self):
+        products = [
+            product(barcode="A", selling_price=Decimal("30"), multi_buy_group="OFFER"),
+            product(barcode="B", selling_price=Decimal("20"), multi_buy_group="OFFER"),
+            product(barcode="C", selling_price=Decimal("40"), multi_buy_group="OFFER"),
+        ]
+        engine = PosEngine(ProductCatalog(products))
+        engine.open_bill("B-1", datetime(2026, 1, 1, 10))
+        for code in ("A", "B", "C"):
+            engine.scan_piece("B-1", code, datetime(2026, 1, 1, 10))
+        engine.finalise("B-1", datetime(2026, 1, 1, 10))
+        note = engine.process_return("R-free", "B-1", datetime(2026, 1, 2, 10), [{"line_id": 2, "quantity": 1}])
+        self.assertEqual(note.refund_total, Decimal("0.00"))
+
+    def test_edge_return_on_day_seven_at_store_closing_is_accepted(self):
+        engine = PosEngine(ProductCatalog([product()]))
+        engine.open_bill("B-1", datetime(2026, 1, 1, 10))
+        engine.scan_piece("B-1", "100", datetime(2026, 1, 1, 10))
+        engine.finalise("B-1", datetime(2026, 1, 1, 10))
+        note = engine.process_return("R-1", "B-1", datetime(2026, 1, 8, 22, 0), [{"line_id": 1, "quantity": 1}])
+        self.assertEqual(note.refund_total, Decimal("100.00"))
+
     def test_BR_18_z_report_keeps_refunds_separate(self):
         engine = PosEngine(ProductCatalog([product()]))
         engine.open_bill("B-1", datetime(2026, 1, 1, 10))

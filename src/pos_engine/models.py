@@ -42,6 +42,7 @@ class BillLine:
     unit_price: Decimal = Decimal("0")
     base_amount: Decimal = Decimal("0")
     discounts: dict[str, Decimal] = field(default_factory=dict)
+    item_offer_consumed_quantity: Decimal = Decimal("0")
     voided: bool = False
 
     @property
@@ -72,6 +73,8 @@ class Bill:
     redeemed_points: int = 0
     pending_loyalty_points: int = 0
     multi_buy_groups: list[list[int]] = field(default_factory=list)
+    coupon_kind: str | None = None
+    coupon_value: Decimal | None = None
 
     @property
     def active_lines(self) -> list[BillLine]:

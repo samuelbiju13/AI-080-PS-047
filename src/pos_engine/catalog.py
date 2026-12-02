@@ -15,6 +15,8 @@ class ValidationError(ValueError):
 
 class ProductCatalog:
     def __init__(self, products: list[Product]) -> None:
+        for product in products:
+            self._validate_product(product)
         self._products = {product.barcode: product for product in products}
         if len(self._products) != len(products):
             raise ValidationError("BR-01 duplicate barcode in product master")
@@ -24,6 +26,15 @@ class ProductCatalog:
             return self._products[barcode]
         except KeyError as error:
             raise ValidationError(f"BR-02 unknown barcode: {barcode}") from error
+
+    @staticmethod
+    def _validate_product(product: Product) -> None:
+        if not product.barcode or product.mrp < 0 or product.selling_price < 0 or product.tare_kg < 0:
+            raise ValidationError("BR-01 invalid product values")
+        if product.gst_rate not in ALLOWED_GST:
+            raise ValidationError("BR-01 invalid GST rate")
+        if product.member_price is not None and product.member_price < 0:
+            raise ValidationError("BR-01 invalid member price")
 
     @classmethod
     def from_csv(cls, path: str | Path) -> "ProductCatalog":
@@ -46,9 +57,5 @@ class ProductCatalog:
                     )
                 except (KeyError, ValueError) as error:
                     raise ValidationError(f"BR-01 invalid master row {row_number}: {error}") from error
-                if not product.barcode or product.mrp < 0 or product.selling_price < 0 or product.tare_kg < 0:
-                    raise ValidationError(f"BR-01 invalid master row {row_number}")
-                if product.gst_rate not in ALLOWED_GST:
-                    raise ValidationError(f"BR-01 invalid GST rate at row {row_number}")
                 products.append(product)
         return cls(products)

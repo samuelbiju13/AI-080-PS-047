@@ -68,14 +68,32 @@ class PosEngine:
     def redeem_points(self, bill_id: str, points: int, at: datetime) -> None:
         self.loyalty.request_redemption(self._open_bill(bill_id), points, at)
 
+    def apply_coupon(self, bill_id: str, kind: str, value: object) -> None:
+        bill = self._open_bill(bill_id)
+        if bill.coupon_kind is not None:
+            raise ValidationError("BR-11 only one coupon is allowed per bill")
+        normalised_kind = kind.upper()
+        if normalised_kind not in {"PERCENT", "FIXED"}:
+            raise ValidationError("BR-11 coupon type must be PERCENT or FIXED")
+        amount = decimal(value)
+        if amount <= 0:
+            raise ValidationError("BR-11 coupon value must be positive")
+        bill.coupon_kind = normalised_kind
+        bill.coupon_value = amount
+
     def finalise(self, bill_id: str, paid_at: datetime | None = None) -> Bill:
         bill = self._open_bill(bill_id)
         # BR-20: a rejected payment/finalisation must leave an OPEN bill in the
         # exact state it had before finalisation started.
         discount_snapshot = [dict(line.discounts) for line in bill.lines]
+        base_amount_snapshot = [line.base_amount for line in bill.lines]
+        consumed_snapshot = [line.item_offer_consumed_quantity for line in bill.lines]
         group_snapshot = [list(group) for group in bill.multi_buy_groups]
+        bill_discount_snapshot = dict(bill.bill_discounts)
         try:
             self._apply_item_offers(bill)
+            self._apply_coupon(bill)
+            self._apply_threshold_discount(bill)
             self._apply_redemption(bill)
             self._calculate_gst(bill)
             taxable_total = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
@@ -88,7 +106,11 @@ class PosEngine:
         except Exception:
             for line, discounts in zip(bill.lines, discount_snapshot):
                 line.discounts = discounts
+            for line, base_amount, consumed in zip(bill.lines, base_amount_snapshot, consumed_snapshot):
+                line.base_amount = base_amount
+                line.item_offer_consumed_quantity = consumed
             bill.multi_buy_groups = group_snapshot
+            bill.bill_discounts = bill_discount_snapshot
             bill.gst_by_rate = {}
             bill.total = None
             bill.paid_at = None
@@ -116,7 +138,7 @@ class PosEngine:
         # group of three makes its cheapest unit free (BR-07/BR-08).
         groups: dict[str, list[BillLine]] = defaultdict(list)
         for line in bill.active_lines:
-            if line.product.multi_buy_group:
+            if line.product.multi_buy_group and line.product.unit is Unit.PIECE:
                 groups[line.product.multi_buy_group].extend([line] * int(line.quantity))
         for key, units in groups.items():
             for offset in range(0, min(len(units) // 3, 3) * 3, 3):
@@ -124,10 +146,45 @@ class PosEngine:
                 free_line = min(trio, key=lambda item: item.unit_price)
                 free_line.discounts["MULTI_BUY"] = free_line.discounts.get("MULTI_BUY", Decimal("0")) + free_line.unit_price
                 bill.multi_buy_groups.append([item.line_id for item in trio])
+                for item in trio:
+                    item.item_offer_consumed_quantity += Decimal("1")
         # BR-09 stage 2: evening clearance, excluding multi-buy consumed units.
         for line in bill.active_lines:
-            if line.product.category == "FRESH" and line.scanned_at.hour >= 20 and "MULTI_BUY" not in line.discounts:
-                line.discounts["EVENING_CLEARANCE"] = rupees(line.base_amount * Decimal("0.10"))
+            remaining = line.quantity - line.item_offer_consumed_quantity
+            if line.product.category == "FRESH" and line.scanned_at.hour >= 20 and remaining > 0:
+                line.discounts["EVENING_CLEARANCE"] = rupees(line.unit_price * remaining * Decimal("0.10"))
+                line.item_offer_consumed_quantity += remaining
+        # BR-10 stage 3. Member price replaces the ordinary unit price for the
+        # still-eligible quantity. Earlier multi-buy/clearance units remain
+        # untouched by member pricing.
+        if bill.member_id is not None:
+            for line in bill.active_lines:
+                remaining = line.quantity - line.item_offer_consumed_quantity
+                product = line.product
+                if remaining > 0 and product.member_pricing and product.member_price is not None:
+                    member_unit_price = min(product.member_price, product.mrp)
+                    line.base_amount = rupees(line.base_amount + (member_unit_price - line.unit_price) * remaining)
+                    line.item_offer_consumed_quantity += remaining
+
+    def _apply_coupon(self, bill: Bill) -> None:
+        if bill.coupon_kind is None or bill.coupon_value is None:
+            return
+        subtotal = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
+        if bill.coupon_kind == "PERCENT":
+            discount = min(rupees(subtotal * bill.coupon_value / Decimal("100")), Decimal("200.00"))
+        else:
+            if subtotal < bill.coupon_value * Decimal("3"):
+                raise ValidationError("BR-11 fixed coupon requires subtotal >= 3x its value")
+            discount = rupees(bill.coupon_value)
+        self._allocate_bill_discount(bill, "COUPON", discount)
+
+    def _apply_threshold_discount(self, bill: Bill) -> None:
+        # BR-12 executes after coupon and is intentionally non-cumulative.
+        subtotal = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
+        if subtotal >= Decimal("5000"):
+            self._allocate_bill_discount(bill, "BILL_THRESHOLD", Decimal("300.00"))
+        elif subtotal >= Decimal("2000"):
+            self._allocate_bill_discount(bill, "BILL_THRESHOLD", Decimal("100.00"))
 
     def _apply_redemption(self, bill: Bill) -> None:
         pre_gst_subtotal = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
@@ -142,13 +199,19 @@ class PosEngine:
         subtotal = sum((line.taxable_amount for line in eligible), Decimal("0"))
         if not eligible or amount > subtotal:
             raise ValidationError(f"cannot allocate {rule} discount")
-        remaining = amount
-        for line in eligible[:-1]:
+        allocations: dict[int, Decimal] = {}
+        for line in eligible:
             allocation = rupees(amount * line.taxable_amount / subtotal)
+            allocations[line.line_id] = allocation
+        residual = amount - sum(allocations.values(), Decimal("0"))
+        # Deterministically reconcile rounding to the highest-value line; line
+        # order resolves equal values. This keeps allocation totals exact.
+        priority_line = sorted(eligible, key=lambda line: (-line.taxable_amount, line.line_id))[0]
+        allocations[priority_line.line_id] += residual
+        for line in eligible:
+            allocation = allocations[line.line_id]
             line.discounts[rule] = line.discounts.get(rule, Decimal("0")) + allocation
-            remaining -= allocation
-        last = eligible[-1]
-        last.discounts[rule] = last.discounts.get(rule, Decimal("0")) + remaining
+        bill.bill_discounts[rule] = bill.bill_discounts.get(rule, Decimal("0")) + amount
 
     def _calculate_gst(self, bill: Bill) -> None:
         taxable_by_rate: dict[Decimal, Decimal] = defaultdict(lambda: Decimal("0"))

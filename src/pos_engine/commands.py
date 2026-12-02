@@ -29,6 +29,8 @@ def run_command_file(engine: PosEngine, path: str | Path) -> list[str]:
                 engine.void_line(command["bill_id"], int(command["line_id"]))
             elif action == "REDEEM_POINTS":
                 engine.redeem_points(command["bill_id"], int(command["points"]), timestamp)
+            elif action == "COUPON":
+                engine.apply_coupon(command["bill_id"], command["kind"], command["value"])
             elif action == "FINALISE":
                 output.append(render_bill(engine.finalise(command["bill_id"], timestamp)))
             elif action == "RETURN":
@@ -53,6 +55,8 @@ def render_bill(bill) -> str:
     for rate, amount in sorted(bill.gst_by_rate.items()):
         lines.append(f"{rate:g}% {amount:.2f}")
     lines.append(f"TOTAL {bill.total:.2f}")
+    for rule, amount in bill.bill_discounts.items():
+        lines.append(f"BILL OFFER {rule} -{amount:.2f}")
     if bill.redeemed_points:
         lines.append(f"LOYALTY BURNED {bill.redeemed_points} POINTS")
     if bill.pending_loyalty_points:

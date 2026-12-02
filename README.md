@@ -31,7 +31,7 @@ The product master is a CSV. The command file uses one JSON object per line. Sup
 
 ## Current scope and next phase
 
-Member pricing, coupons and threshold discounts remain with the pricing/offer module. Loyalty, returns and Z-reports are complete in the Member 3 module; see `docs/member_3_module.md` for its responsibilities, public operations and viva notes.
+All Week 3 pricing rules are implemented: member pricing, percentage/fixed coupons, non-cumulative bill thresholds, deterministic pro-rata allocation, loyalty, returns and Z-reports. See `docs/week_3_coverage.md` for the BR-to-test traceability register and `docs/member_3_module.md` for Samuel's module/viva notes.
 
 ## Week 1 design documents
 

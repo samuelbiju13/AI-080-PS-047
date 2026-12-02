@@ -1,39 +1,46 @@
 # AI-080-PS-047: Supermarket POS Engine
 
-Command-file-driven retail billing backend for PS-047. The project now includes the Week 2 core flow and Member 3's financial-close module: GST rate-group totals, loyalty points, eligible returns, audit-ready return notes and daily Z-reports.
+AI-080's command-file-driven retail billing backend for PS-047. The engine loads a product master, processes scanned/weighed products, applies offer precedence, calculates GST, manages loyalty points, processes eligible returns and produces till Z-reports.
 
-## Run the example
+## Requirements
 
-Requires Python 3.10 or later. From the repository root:
+Python 3.10 or later. The application uses only the Python standard library.
 
-```powershell
-$env:PYTHONPATH = "src"
-python -m pos_engine examples/products.csv examples/happy_path.jsonl
-```
+## Run
 
-To run Samuel's end-to-end module demonstration (loyalty redemption, return note and daily reports):
+From the repository root:
 
 ```powershell
-$env:PYTHONPATH = "src"
-python -m pos_engine examples/products.csv examples/member3_demo.jsonl
+python run_pos.py examples/products.csv examples/happy_path.jsonl
 ```
 
-## Run tests
+For the loyalty, return and reporting demonstration:
 
 ```powershell
-$env:PYTHONPATH = "src"
-python -m unittest discover -s tests -v
+python run_pos.py examples/products.csv examples/member3_demo.jsonl
 ```
 
-## Input files
+## Test
 
-The product master is a CSV. The command file uses one JSON object per line. Supported Week 2 actions are `OPEN_BILL`, `SCAN`, `WEIGH`, `VOID`, and `FINALISE`. See `examples/` for exact fields and a runnable happy path.
+```powershell
+python run_tests.py
+```
 
-## Current scope and next phase
+The suite covers BR-01 through BR-20 and the stated boundary cases. See `docs/week_3_coverage.md` for rule-to-test traceability.
 
-All Week 3 pricing rules are implemented: member pricing, percentage/fixed coupons, non-cumulative bill thresholds, deterministic pro-rata allocation, loyalty, returns and Z-reports. See `docs/week_3_coverage.md` for the BR-to-test traceability register and `docs/member_3_module.md` for Samuel's module/viva notes.
+## Command file
 
-## Week 1 design documents
+Use one JSON object per line. Supported actions are:
 
-- `AI-080-PS-047_Week1_Design_Document.pdf`
-- `AI-080-PS-047_Week1_Design_Document.docx`
+`REGISTER_MEMBER`, `OPEN_BILL`, `SCAN`, `WEIGH`, `VOID`, `COUPON`, `REDEEM_POINTS`, `FINALISE`, `RETURN`, `SETTLE_LOYALTY`, and `Z_REPORT`.
+
+`examples/` contains a product-master CSV and runnable command files.
+
+## Project documents
+
+- Final design document: `docs/AI-080-PS-047_Final_Design_Document.pdf`
+- Decision log: `docs/decision_log.md`
+- Demo recording script: `docs/demo_script.md`
+- Viva preparation: `docs/viva_preparation.md`
+- Member 3 module guide: `docs/member_3_module.md`
+- Week 3 coverage register: `docs/week_3_coverage.md`

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
@@ -67,7 +67,44 @@ class Bill:
     bill_discounts: dict[str, Decimal] = field(default_factory=dict)
     gst_by_rate: dict[Decimal, Decimal] = field(default_factory=dict)
     total: Decimal | None = None
+    paid_at: datetime | None = None
+    requested_redemption_points: int = 0
+    redeemed_points: int = 0
+    pending_loyalty_points: int = 0
+    multi_buy_groups: list[list[int]] = field(default_factory=list)
 
     @property
     def active_lines(self) -> list[BillLine]:
         return [line for line in self.lines if line.active]
+
+
+@dataclass
+class PendingLoyaltyCredit:
+    source_bill_id: str
+    points: int
+    available_at: datetime
+
+
+@dataclass
+class LoyaltyAccount:
+    member_id: str
+    available_points: int = 0
+    pending_credits: list[PendingLoyaltyCredit] = field(default_factory=list)
+    total_redeemed_points: int = 0
+
+
+@dataclass(frozen=True)
+class ReturnLine:
+    original_line_id: int
+    quantity: Decimal
+    refund_amount: Decimal
+
+
+@dataclass
+class ReturnNote:
+    return_id: str
+    original_bill_id: str
+    created_at: datetime
+    lines: list[ReturnLine]
+    group_break_adjustment: Decimal
+    refund_total: Decimal

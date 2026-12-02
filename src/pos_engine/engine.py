@@ -7,6 +7,9 @@ from decimal import Decimal
 from .catalog import ProductCatalog, ValidationError
 from .models import Bill, BillLine, BillState, Unit
 from .money import decimal, kilograms, rupees
+from .loyalty import LoyaltyService
+from .reporting import ZReport, create_z_report
+from .returns import ReturnService
 
 
 class PosEngine:
@@ -15,6 +18,8 @@ class PosEngine:
     def __init__(self, catalog: ProductCatalog) -> None:
         self.catalog = catalog
         self.bills: dict[str, Bill] = {}
+        self.loyalty = LoyaltyService()
+        self.returns = ReturnService()
 
     def open_bill(self, bill_id: str, opened_at: datetime, member_id: str | None = None) -> Bill:
         if bill_id in self.bills:
@@ -57,15 +62,54 @@ class PosEngine:
             raise ValidationError(f"BR-19 active line not found: {line_id}")
         line.voided = True
 
-    def finalise(self, bill_id: str) -> Bill:
+    def register_member(self, member_id: str, opening_points: int = 0) -> None:
+        self.loyalty.register(member_id, opening_points)
+
+    def redeem_points(self, bill_id: str, points: int, at: datetime) -> None:
+        self.loyalty.request_redemption(self._open_bill(bill_id), points, at)
+
+    def finalise(self, bill_id: str, paid_at: datetime | None = None) -> Bill:
         bill = self._open_bill(bill_id)
-        self._apply_item_offers(bill)
-        self._calculate_gst(bill)
-        taxable_total = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
-        gst_total = sum(bill.gst_by_rate.values(), Decimal("0"))
-        bill.total = rupees(taxable_total + gst_total)
-        bill.state = BillState.PAID
-        return bill
+        # BR-20: a rejected payment/finalisation must leave an OPEN bill in the
+        # exact state it had before finalisation started.
+        discount_snapshot = [dict(line.discounts) for line in bill.lines]
+        group_snapshot = [list(group) for group in bill.multi_buy_groups]
+        try:
+            self._apply_item_offers(bill)
+            self._apply_redemption(bill)
+            self._calculate_gst(bill)
+            taxable_total = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
+            gst_total = sum(bill.gst_by_rate.values(), Decimal("0"))
+            bill.total = rupees(taxable_total + gst_total)
+            bill.state = BillState.PAID
+            bill.paid_at = paid_at or bill.opened_at
+            self.loyalty.create_pending_earn(bill)
+            return bill
+        except Exception:
+            for line, discounts in zip(bill.lines, discount_snapshot):
+                line.discounts = discounts
+            bill.multi_buy_groups = group_snapshot
+            bill.gst_by_rate = {}
+            bill.total = None
+            bill.paid_at = None
+            bill.redeemed_points = 0
+            raise
+
+    def process_return(self, return_id: str, original_bill_id: str, created_at: datetime, items: list[dict]):
+        try:
+            bill = self.bills[original_bill_id]
+        except KeyError as error:
+            raise ValidationError(f"BR-16 unknown original bill: {original_bill_id}") from error
+        note = self.returns.process(return_id, bill, created_at, items)
+        taxable_refund = sum((line.refund_amount for line in note.lines), Decimal("0"))
+        self.loyalty.reduce_pending_earn(bill, taxable_refund)
+        return note
+
+    def settle_loyalty(self, as_of: datetime) -> None:
+        self.loyalty.release_matured_points(as_of)
+
+    def z_report(self, business_date) -> ZReport:
+        return create_z_report(business_date, list(self.bills.values()), list(self.returns.return_notes.values()))
 
     def _apply_item_offers(self, bill: Bill) -> None:
         # BR-06 stage 1. A tagged offer group may span SKUs; each completed
@@ -79,10 +123,32 @@ class PosEngine:
                 trio = units[offset:offset + 3]
                 free_line = min(trio, key=lambda item: item.unit_price)
                 free_line.discounts["MULTI_BUY"] = free_line.discounts.get("MULTI_BUY", Decimal("0")) + free_line.unit_price
+                bill.multi_buy_groups.append([item.line_id for item in trio])
         # BR-09 stage 2: evening clearance, excluding multi-buy consumed units.
         for line in bill.active_lines:
             if line.product.category == "FRESH" and line.scanned_at.hour >= 20 and "MULTI_BUY" not in line.discounts:
                 line.discounts["EVENING_CLEARANCE"] = rupees(line.base_amount * Decimal("0.10"))
+
+    def _apply_redemption(self, bill: Bill) -> None:
+        pre_gst_subtotal = sum((line.taxable_amount for line in bill.active_lines), Decimal("0"))
+        redemption = self.loyalty.apply_redemption(bill, pre_gst_subtotal)
+        if not redemption:
+            return
+        self._allocate_bill_discount(bill, "LOYALTY_REDEMPTION", redemption)
+
+    @staticmethod
+    def _allocate_bill_discount(bill: Bill, rule: str, amount: Decimal) -> None:
+        eligible = [line for line in bill.active_lines if line.taxable_amount > 0]
+        subtotal = sum((line.taxable_amount for line in eligible), Decimal("0"))
+        if not eligible or amount > subtotal:
+            raise ValidationError(f"cannot allocate {rule} discount")
+        remaining = amount
+        for line in eligible[:-1]:
+            allocation = rupees(amount * line.taxable_amount / subtotal)
+            line.discounts[rule] = line.discounts.get(rule, Decimal("0")) + allocation
+            remaining -= allocation
+        last = eligible[-1]
+        last.discounts[rule] = last.discounts.get(rule, Decimal("0")) + remaining
 
     def _calculate_gst(self, bill: Bill) -> None:
         taxable_by_rate: dict[Decimal, Decimal] = defaultdict(lambda: Decimal("0"))

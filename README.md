@@ -1,6 +1,6 @@
 # AI-080-PS-047: Supermarket POS Engine
 
-Command-file-driven retail billing backend for PS-047. Week 2 implements product-master loading, piece and weighed scans, voids, the MRP ceiling, baseline offer precedence (multi-buy and evening clearance), GST rate-group totals, receipt rendering, and unit tests.
+Command-file-driven retail billing backend for PS-047. The project now includes the Week 2 core flow and Member 3's financial-close module: GST rate-group totals, loyalty points, eligible returns, audit-ready return notes and daily Z-reports.
 
 ## Run the example
 
@@ -24,7 +24,7 @@ The product master is a CSV. The command file uses one JSON object per line. Sup
 
 ## Current scope and next phase
 
-The Week 2 foundation deliberately does not yet include member pricing, coupons, bill thresholds, loyalty, returns, or Z-reports. Those are Week 3 rules and will be added behind the tested pricing pipeline.
+Member pricing, coupons and threshold discounts remain with the pricing/offer module. Loyalty, returns and Z-reports are complete in the Member 3 module; see `docs/member_3_module.md` for its responsibilities, public operations and viva notes.
 
 ## Week 1 design documents
 
